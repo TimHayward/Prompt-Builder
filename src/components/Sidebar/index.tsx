@@ -17,6 +17,22 @@ import CollapsibleSection from './CollapsibleSection';
 import './SideBar.scss';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import CreateNewFolderIcon from '@mui/icons-material/CreateNewFolder';
+import NoteAddIcon from '@mui/icons-material/NoteAdd';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import NorthWestIcon from '@mui/icons-material/NorthWest';
+import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove';
+import ContextMenu, { useContextMenu, type ContextMenuItem } from '@/components/ContextMenu';
+import {
+  findNodeById,
+  findParentId,
+  isDescendant,
+  listFolders,
+  parentDestination,
+} from '@/utils/treeUtils';
 
 const Sidebar: React.FC = () => {
   const {
@@ -30,6 +46,8 @@ const Sidebar: React.FC = () => {
     handleToggleFolderExpand,
     handleMoveNodeUp,
     handleMoveNodeDown,
+    handleMoveNodeTo,
+    handleRenameFolder,
   } = useTreeContext();
   const { setImportPromptPayload } = useAppContext();
 
@@ -37,6 +55,8 @@ const Sidebar: React.FC = () => {
   const [newFolderName, setNewFolderName] = useState('');
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const contextMenu = useContextMenu<TreeNode>();
 
   // Read a picked .md file and hand it to the import modal
   const handleMdFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,6 +151,110 @@ const Sidebar: React.FC = () => {
     }
   };
 
+  const confirmDeleteNode = (node: TreeNode) => {
+    const message =
+      node.type === 'folder'
+        ? `Are you sure you want to delete the folder "${node.name}" and all its contents? This action cannot be undone.`
+        : `Are you sure you want to delete the component "${node.name}"? This action cannot be undone.`;
+
+    if (window.confirm(message)) {
+      handleDeleteNode(node.id);
+    }
+  };
+
+  /** The right-click menu for a component or a component folder. */
+  const componentMenuItems = (node: TreeNode): ContextMenuItem[] => {
+    const isFolder = node.type === 'folder';
+    const currentParentId = findParentId(treeData, node.id);
+    const upDestination = parentDestination(treeData, node.id);
+    const upLabel =
+      upDestination === undefined
+        ? 'Move Up a Level'
+        : `Move Up a Level (to ${
+            upDestination === null
+              ? 'top level'
+              : (findNodeById(treeData, upDestination)?.name ?? 'parent')
+          })`;
+
+    // A folder cannot go inside itself or anything it contains.
+    const destinations: ContextMenuItem[] = listFolders(treeData)
+      .filter(folder => {
+        if (folder.id === node.id) return false;
+        if (!isFolder) return true;
+        const candidate = findNodeById(treeData, folder.id);
+        return !(candidate && isDescendant(candidate, node as FolderType));
+      })
+      .map(folder => ({
+        label: folder.name,
+        depth: folder.depth,
+        disabled: folder.id === currentParentId,
+        onSelect: () => handleMoveNodeTo(node.id, folder.id),
+      }));
+
+    // Only a folder may sit at the top level of the library.
+    if (isFolder) {
+      destinations.unshift(
+        {
+          label: 'Top level',
+          disabled: currentParentId === null,
+          onSelect: () => handleMoveNodeTo(node.id, null),
+        },
+        { separator: true }
+      );
+    }
+
+    const creating: ContextMenuItem[] = isFolder
+      ? [
+          {
+            label: 'New Component…',
+            icon: <NoteAddIcon />,
+            onSelect: () => openAddComponentModal(node.id),
+          },
+          {
+            label: 'New Subfolder',
+            icon: <CreateNewFolderIcon />,
+            onSelect: () => {
+              if (!(node as FolderType).expanded) handleToggleFolderExpand(node.id);
+              startAddFolder(node.id);
+            },
+          },
+          { label: 'Rename', icon: <EditIcon />, onSelect: () => setRenamingFolderId(node.id) },
+        ]
+      : [
+          {
+            label: 'Edit Component…',
+            icon: <EditIcon />,
+            onSelect: () => openEditComponentModal(node),
+          },
+        ];
+
+    return [
+      ...creating,
+      { separator: true },
+      { label: 'Move Up', icon: <ArrowUpwardIcon />, onSelect: () => handleMoveNodeUp(node.id) },
+      {
+        label: 'Move Down',
+        icon: <ArrowDownwardIcon />,
+        onSelect: () => handleMoveNodeDown(node.id),
+      },
+      { separator: true },
+      {
+        label: upLabel,
+        icon: <NorthWestIcon />,
+        disabled: upDestination === undefined,
+        onSelect: () => upDestination !== undefined && handleMoveNodeTo(node.id, upDestination),
+      },
+      { label: 'Move to Folder', icon: <DriveFileMoveIcon />, submenu: destinations },
+      { separator: true },
+      {
+        label: isFolder ? 'Delete Folder' : 'Delete Component',
+        icon: <DeleteOutlineIcon />,
+        danger: true,
+        onSelect: () => confirmDeleteNode(node),
+      },
+    ];
+  };
+
   return (
     <div id="side-bar">
       <header>
@@ -139,10 +263,12 @@ const Sidebar: React.FC = () => {
           <MoreVertIcon fontSize="inherit" />
         </button>
       </header>
-      <FrameworkEditor />
 
-      {/* Open by default: the component tree is the sidebar's main business.
-          Importing sits at the foot of this section rather than above every
+      {/* Ordered by how often each is reached for: prompts every session,
+          components while building one, frameworks rarely. */}
+      <SavedPrompts />
+
+      {/* Importing sits at the foot of this section rather than above every
           section, because what it produces is prompt components. */}
       <CollapsibleSection title="Prompt Components" className="components-section" defaultOpen>
         <div className="tree-container">
@@ -163,8 +289,27 @@ const Sidebar: React.FC = () => {
             handleToggleFolderExpand={handleToggleFolderExpand}
             handleMoveNodeUp={handleMoveNodeUp}
             handleMoveNodeDown={handleMoveNodeDown}
+            onNodeContextMenu={contextMenu.open}
+            renamingFolderId={renamingFolderId}
+            onRenameFolderDone={(folderId, name) => {
+              setRenamingFolderId(null);
+              if (name !== null) handleRenameFolder(folderId, name);
+            }}
           />
         </div>
+
+        {contextMenu.menu && (
+          <ContextMenu
+            x={contextMenu.menu.x}
+            y={contextMenu.menu.y}
+            // Rebuilt from the live tree, not the node as it was when clicked.
+            items={componentMenuItems(
+              findNodeById(treeData, contextMenu.menu.target.id) ?? contextMenu.menu.target
+            )}
+            onClose={contextMenu.close}
+            label={`Actions for ${contextMenu.menu.target.name}`}
+          />
+        )}
 
         <div className="import-controls">
           <input
@@ -185,7 +330,7 @@ const Sidebar: React.FC = () => {
         </div>
       </CollapsibleSection>
 
-      <SavedPrompts />
+      <FrameworkEditor />
       <FileControls />
     </div>
   );

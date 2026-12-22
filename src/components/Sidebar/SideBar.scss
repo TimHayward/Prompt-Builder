@@ -35,8 +35,8 @@
     }
   }
 
-  // A titled band that folds away. Three of them share this: Frameworks,
-  // Prompt Components and Saved Prompts. Folding one is how the other two
+  // A titled band that folds away. Three of them share this: Saved Prompts,
+  // Prompt Components and Frameworks. Folding one is how the other two
   // get the room, so a collapsed section costs only its header.
   .sidebar-section {
     display: flex;
@@ -88,10 +88,10 @@
     }
   }
 
-  // The component tree is the sidebar’s main business, so it takes the
-  // room the other two are not using.
+  // Saved Prompts and the component tree split the room the Frameworks band
+  // is not using; folding either one gives the other all of it.
   .components-section.is-open {
-    flex: 1 1 auto;
+    flex: 1 1 0;
 
     // The tree scrolls; the import button stays at the foot of the section
     // rather than scrolling away with it.
@@ -101,8 +101,8 @@
   }
 
   .saved-prompts.is-open {
-    flex: 0 1 auto;
-    max-height: 40%;
+    flex: 1 1 0;
+    min-height: 8rem;
   }
 
   .import-controls {
@@ -138,10 +138,27 @@
   // Saved prompts: the library the tabs are a working set over
   .saved-prompts {
     .saved-prompts-filter {
+      @include mixins.flex(row, flex-start, center);
+      gap: 0.25rem;
       padding: 0 0.5rem 0.4rem;
 
+      .saved-prompts-new-folder {
+        @include mixins.btn();
+        @include mixins.flex(row, center, center);
+        flex: 0 0 auto;
+        padding: 0.25rem;
+        color: colors.$text-color;
+        border-radius: 0.25rem;
+
+        &:hover {
+          background-color: colors.$hover-gray;
+          color: colors.$accent-color;
+        }
+      }
+
       input {
-        width: 100%;
+        flex: 1;
+        min-width: 0;
         padding: 0.3rem 0.5rem;
         background-color: colors.$dark-gray;
         color: colors.$text-color;
@@ -162,7 +179,95 @@
       margin: 0;
       padding: 0 0.5rem 0.5rem;
       list-style: none;
+      border: 1px dashed transparent;
+      border-radius: 4px;
       @include mixins.custom-scrollbar();
+
+      &.is-drop-target {
+        border-color: rgba(colors.$accent-color, 0.5);
+      }
+    }
+
+    // Hover actions, shared by prompt and folder rows.
+    .saved-prompt-actions {
+      display: none;
+      align-items: center;
+
+      .action-btn {
+        @include mixins.btn();
+        padding: 0.15rem;
+        margin-right: 0.15rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        color: colors.$text-color;
+
+        &:hover {
+          background-color: colors.$hover-gray-light;
+          color: colors.$accent-color;
+        }
+
+        &.delete-btn:hover {
+          color: colors.$warning-color;
+        }
+      }
+    }
+
+    // A folder row borrows the prompt row's layout and hover actions.
+    .saved-folder {
+      @include mixins.flex(row, space-between, center);
+      border-radius: 4px;
+      border: 1px solid transparent;
+
+      &:hover {
+        background-color: colors.$hover-gray;
+      }
+
+      &.is-drop-target {
+        background-color: colors.$dark-gray;
+        border-color: colors.$accent-color;
+      }
+
+      .saved-folder-toggle {
+        @include mixins.btn();
+        @include mixins.flex(row, flex-start, center);
+        gap: 0.3rem;
+        flex: 1;
+        min-width: 0;
+        padding: 0.2rem 0.4rem;
+        color: colors.$text-color;
+        text-align: left;
+        font-size: typography.$font-size-sm;
+      }
+
+      .saved-folder-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .saved-folder-count {
+        flex: 0 0 auto;
+        color: colors.$light-gray;
+        font-size: 0.7rem;
+      }
+
+      &:hover .saved-prompt-actions {
+        display: flex;
+      }
+    }
+
+    .saved-folder-input input {
+      width: 100%;
+      margin: 0.1rem 0;
+      padding: 0.2rem 0.4rem;
+      background-color: colors.$dark-gray;
+      color: colors.$text-color;
+      border: 1px solid colors.$accent-color;
+      border-radius: 0.25rem;
+      font-size: typography.$font-size-sm;
+      outline: none;
     }
 
     .saved-prompt {
@@ -211,24 +316,12 @@
         white-space: nowrap;
       }
 
-      .saved-prompt-actions {
-        display: none;
-        align-items: center;
-
-        .action-btn {
-          @include mixins.btn();
-          padding: 0.15rem;
-          margin-right: 0.15rem;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 50%;
-
-          &:hover {
-            background-color: colors.$hover-gray-light;
-            color: colors.$warning-color;
-          }
-        }
+      // Shown only while filtering, when the tree is flattened.
+      .saved-prompt-folder-hint {
+        flex: 0 0 auto;
+        margin-left: auto;
+        color: colors.$light-gray;
+        font-size: 0.7rem;
       }
 
       &:hover .saved-prompt-actions {
@@ -373,6 +466,19 @@
         border-color: colors.$accent-color;
       }
     }
+  }
+
+  // A folder renamed in place takes the name's room in the row.
+  .tree-node .rename-folder-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.1rem 0.35rem;
+    background-color: colors.$dark-gray;
+    color: colors.$text-color;
+    border: 1px solid colors.$accent-color;
+    border-radius: 0.2rem;
+    font: inherit;
+    outline: none;
   }
 
   // File controls

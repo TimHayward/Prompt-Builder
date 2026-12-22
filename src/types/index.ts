@@ -77,8 +77,22 @@ export type Prompt = {
   tags: string[];
   /** When the prompt was last copied, or null if it never has been. */
   lastUsedAt: string | null;
+  /**
+   * The Saved Prompts folder this prompt is filed in; null or absent means it
+   * sits at the top level. Optional so fixtures and older payloads still fit.
+   */
+  folderId?: string | null;
   sections: Section[];
   variables?: Record<string, string>; // Variables mapping: {variableName: value}
+};
+
+/** A folder in Saved Prompts. Flat, with a parent: the tree is built on the client. */
+export type PromptFolder = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  expanded: boolean;
+  sortOrder: number;
 };
 
 // Settings type for application configuration

@@ -12,7 +12,7 @@ import { PromptProvider, usePromptContext } from '@/contexts/PromptContext';
 import { SaveStateProvider } from '@/contexts/SaveStateContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import SavedPrompts from '@/components/Sidebar/SavedPrompts';
-import type { Prompt } from '@/types';
+import type { Prompt, PromptFolder } from '@/types';
 import { buildPrompt } from '../support/buildPrompt';
 
 const library = [
@@ -22,7 +22,9 @@ const library = [
 ];
 
 let promptsOnServer: Prompt[];
+let foldersOnServer: PromptFolder[];
 let deletedIds: string[];
+let deletedFolderIds: string[];
 
 const jsonResponse = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -41,6 +43,12 @@ const mockFetch = async (url: string, init?: RequestInit) => {
     });
   }
   if (url === '/api/prompts' && method === 'GET') return jsonResponse(promptsOnServer);
+  if (url === '/api/prompt-folders' && method === 'GET') return jsonResponse(foldersOnServer);
+  if (url.startsWith('/api/prompt-folders/') && method === 'DELETE') {
+    const id = url.slice('/api/prompt-folders/'.length);
+    deletedFolderIds.push(id);
+    return jsonResponse({ removedFolderIds: [id], promptsMovedTo: null });
+  }
   if (url.startsWith('/api/prompts/') && method === 'DELETE') {
     const id = url.slice('/api/prompts/'.length);
     deletedIds.push(id);
@@ -50,11 +58,19 @@ const mockFetch = async (url: string, init?: RequestInit) => {
   return jsonResponse({});
 };
 
-/** Renders the list, plus a line naming the open tabs. */
+/** Renders the list, plus lines naming the open tabs and where each prompt is filed. */
 const renderSavedPrompts = async () => {
   const Tabs = () => {
-    const { openPromptIds } = usePromptContext();
-    return <div data-testid="tabs">{openPromptIds.join(',')}</div>;
+    const { openPromptIds, prompts } = usePromptContext();
+    return (
+      <>
+        <div data-testid="tabs">{openPromptIds.join(',')}</div>
+        <div data-testid="filing">
+          {prompts.map(prompt => `${prompt.id}:${prompt.folderId ?? ''}`).join(',')}
+        </div>
+        <div data-testid="names">{prompts.map(prompt => prompt.name).join(',')}</div>
+      </>
+    );
   };
 
   render(
@@ -76,11 +92,20 @@ const renderSavedPrompts = async () => {
 };
 
 const openTabs = () => screen.getByTestId('tabs').textContent;
+const filing = () => screen.getByTestId('filing').textContent;
+
+/** Right-clicks a row by the text it shows, and chooses a menu item. */
+const chooseFromMenu = (rowText: string, ...path: (string | RegExp)[]) => {
+  fireEvent.contextMenu(screen.getByText(rowText));
+  path.forEach(name => fireEvent.click(screen.getByRole('menuitem', { name })));
+};
 
 describe('SavedPrompts', () => {
   beforeEach(() => {
     promptsOnServer = [...library];
+    foldersOnServer = [];
     deletedIds = [];
+    deletedFolderIds = [];
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => mockFetch(String(input), init))
@@ -158,6 +183,99 @@ describe('SavedPrompts', () => {
 
     expect(deletedIds).toEqual([]);
     expect(screen.queryByText('Tenant review')).not.toBeNull();
+  });
+
+  describe('folders', () => {
+    beforeEach(() => {
+      foldersOnServer = [
+        { id: 'folder-1', parentId: null, name: 'Clients', expanded: false, sortOrder: 0 },
+      ];
+      promptsOnServer = library.map(prompt =>
+        prompt.id === 'prompt-3' ? { ...prompt, folderId: 'folder-1' } : prompt
+      );
+    });
+
+    it('shows a folded folder and hides what is filed inside it', async () => {
+      await renderSavedPrompts();
+
+      expect(screen.getByText('Clients')).toBeDefined();
+      expect(screen.queryByText('Incident report')).toBeNull();
+    });
+
+    it('flattens the tree while filtering, naming the folder a match is in', async () => {
+      await renderSavedPrompts();
+
+      fireEvent.change(screen.getByLabelText('Filter saved prompts'), {
+        target: { value: 'incident' },
+      });
+
+      expect(screen.queryByText('Incident report')).not.toBeNull();
+      // The folder name appears as the match's hint, not as a folder row.
+      expect(screen.getByText('Clients').className).toBe('saved-prompt-folder-hint');
+    });
+
+    it('files a prompt in a folder from the right-click menu', async () => {
+      await renderSavedPrompts();
+
+      chooseFromMenu('Announcement', 'Move to Folder', 'Clients');
+
+      expect(filing()).toContain('prompt-1:folder-1');
+      // The folder opens, so the prompt can be seen where it went.
+      expect(screen.queryByText('Incident report')).not.toBeNull();
+    });
+
+    it('moves a prompt up a level, naming where it will land', async () => {
+      foldersOnServer = [{ ...foldersOnServer[0], expanded: true }];
+      await renderSavedPrompts();
+
+      chooseFromMenu('Incident report', 'Move Up a Level (to top level)');
+
+      expect(filing()).toBe('prompt-1:,prompt-2:,prompt-3:');
+    });
+
+    it('offers no way up for a prompt already at the top level', async () => {
+      await renderSavedPrompts();
+
+      fireEvent.contextMenu(screen.getByText('Announcement'));
+
+      expect(
+        screen.getByRole('menuitem', { name: 'Move Up a Level' }).getAttribute('aria-disabled')
+      ).toBe('true');
+    });
+
+    it('renames a prompt in place', async () => {
+      await renderSavedPrompts();
+
+      chooseFromMenu('Announcement', 'Rename');
+      const input = screen.getByLabelText('Prompt name');
+      fireEvent.change(input, { target: { value: 'Launch note' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(screen.getByTestId('names').textContent).toContain('Launch note');
+    });
+
+    it('creates a subfolder from a folder', async () => {
+      await renderSavedPrompts();
+
+      chooseFromMenu('Clients', 'New Subfolder');
+
+      expect(screen.getByLabelText('Folder name')).toBeDefined();
+    });
+
+    it('deletes a folder only after confirming, and keeps its prompts', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      await renderSavedPrompts();
+
+      await act(async () => {
+        fireEvent.click(screen.getByLabelText('Delete folder Clients'));
+      });
+
+      expect(confirm.mock.calls[0][0]).toMatch(/no prompt is deleted/);
+      expect(deletedFolderIds).toEqual(['folder-1']);
+      expect(deletedIds).toEqual([]);
+      // Unfiled now, so it shows at the top level.
+      await waitFor(() => expect(screen.queryByText('Incident report')).not.toBeNull());
+    });
   });
 
   it('says the library is empty rather than showing a bare list', async () => {

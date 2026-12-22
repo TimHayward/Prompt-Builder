@@ -2,8 +2,8 @@
  * Library backups
  *
  * A whole library as one JSON document: the prompts with their sections and the
- * variable definitions written inside them, the component tree, and the
- * settings. Working values are deliberately absent — they are what one use of a
+ * variable definitions written inside them, the folders they are filed in, the
+ * component tree, and the settings. Working values are deliberately absent — they are what one use of a
  * prompt entered, not part of the library — so restoring a backup never carries
  * someone else's half-filled form with it.
  *
@@ -22,7 +22,7 @@ import { settingsSchema } from '@/types/contracts';
  * Raise this only when the shape changes, and add the step that reads the old
  * shape to `migrateBackup` at the same time.
  */
-export const BACKUP_FORMAT_VERSION = 1;
+export const BACKUP_FORMAT_VERSION = 2;
 
 /** A prompt as a backup carries it: the stored row, without its working state. */
 export const backupPromptSchema = z.object({
@@ -33,7 +33,18 @@ export const backupPromptSchema = z.object({
   isFavourite: z.boolean().default(false),
   tags: z.array(z.string()).default([]),
   lastUsedAt: z.string().nullable().default(null),
+  /** Added in format 2; a format 1 prompt reads as unfiled. */
+  folderId: z.string().nullable().default(null),
   sections: z.array(sectionSchema).default([]),
+});
+
+/** A Saved Prompts folder, flat with its parent, as the table holds it. Format 2. */
+export const backupPromptFolderSchema = z.object({
+  id: z.string().min(1),
+  parentId: z.string().nullable(),
+  name: z.string().min(1),
+  expanded: z.boolean().default(true),
+  sortOrder: z.number().default(0),
 });
 
 /**
@@ -62,6 +73,8 @@ export const backupSchema = z.object({
   /** The database schema the data came from. Informational. */
   databaseVersion: z.number().int().optional(),
   prompts: z.array(backupPromptSchema),
+  /** Added in format 2; a format 1 file has none. */
+  promptFolders: z.array(backupPromptFolderSchema).default([]),
   components: z.array(backupComponentSchema),
   settings: settingsSchema.nullable().default(null),
 });
@@ -69,6 +82,7 @@ export const backupSchema = z.object({
 export type Backup = z.infer<typeof backupSchema>;
 export type BackupPrompt = z.infer<typeof backupPromptSchema>;
 export type BackupComponent = z.infer<typeof backupComponentSchema>;
+export type BackupPromptFolder = z.infer<typeof backupPromptFolderSchema>;
 
 /**
  * What went wrong with a file someone tried to import.
@@ -81,9 +95,10 @@ export class BackupFormatError extends Error {}
 /**
  * Brings an older export up to the current shape
  *
- * There is only one version so far, so this has nothing to do yet; it exists as
- * the single place a future step belongs, and as the check that refuses a file
- * written by a newer Prompt Builder rather than misreading it.
+ * Format 1 → 2 added prompt folders. The schema's defaults already read a
+ * format 1 file as having no folders and every prompt unfiled, so there is no
+ * step to run; this remains the single place a future step belongs, and the
+ * check that refuses a file written by a newer Prompt Builder.
  *
  * @param backup - A parsed backup
  * @returns The backup in the current shape

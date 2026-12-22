@@ -17,7 +17,7 @@ export type StoredPrompt = Prompt & { created_at?: string; updated_at?: string }
 
 const SELECT_COLUMNS = `
     SELECT id, name, sections, COALESCE(variables, '{}') as variables, num,
-           description, is_favourite, tags, last_used_at, created_at, updated_at
+           description, is_favourite, tags, last_used_at, folder_id, created_at, updated_at
     FROM prompts
 `;
 
@@ -26,6 +26,7 @@ export type CreatePromptInput = {
   description?: string;
   isFavourite?: boolean;
   tags?: string[];
+  folderId?: string | null;
   sections?: StoredSection[];
   variables?: Record<string, string>;
   num?: number | null;
@@ -37,9 +38,24 @@ export type UpdatePromptInput = {
   isFavourite?: boolean;
   tags?: string[];
   lastUsedAt?: string | null;
+  folderId?: string | null;
   sections?: StoredSection[];
   variables?: Record<string, string>;
   num?: number | null;
+};
+
+/**
+ * A folder id the prompt can actually be filed under
+ *
+ * A folder can be deleted while a client still holds prompts that point at it,
+ * and the next autosave would send that stale id back. Refusing the save would
+ * throw away the edit that triggered it, so an unknown folder files the prompt
+ * at the top level instead — which is where deleting the folder put it anyway.
+ */
+const resolveFolderId = (folderId: string | null | undefined): string | null => {
+  if (!folderId) return null;
+  const exists = db.prepare('SELECT id FROM prompt_folders WHERE id = ?').get(folderId);
+  return exists ? folderId : null;
 };
 
 /**
@@ -75,14 +91,15 @@ export const createPrompt = (input: CreatePromptInput): StoredPrompt | undefined
   const now = new Date().toISOString();
 
   db.prepare(
-    `INSERT INTO prompts (id, name, description, is_favourite, tags, sections, variables, num, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO prompts (id, name, description, is_favourite, tags, folder_id, sections, variables, num, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.name,
     input.description ?? '',
     input.isFavourite ? 1 : 0,
     JSON.stringify(input.tags ?? []),
+    resolveFolderId(input.folderId),
     JSON.stringify(input.sections ?? []),
     JSON.stringify(input.variables ?? {}),
     input.num ?? null,
@@ -100,7 +117,7 @@ export const createPrompt = (input: CreatePromptInput): StoredPrompt | undefined
 export const updatePrompt = (id: string, input: UpdatePromptInput): StoredPrompt | undefined => {
   const current = db
     .prepare(
-      `SELECT name, description, is_favourite, tags, last_used_at, sections,
+      `SELECT name, description, is_favourite, tags, last_used_at, folder_id, sections,
               COALESCE(variables, '{}') as variables, num
          FROM prompts WHERE id = ?`
     )
@@ -111,6 +128,7 @@ export const updatePrompt = (id: string, input: UpdatePromptInput): StoredPrompt
         is_favourite: number;
         tags: string;
         last_used_at: string | null;
+        folder_id: string | null;
         sections: string;
         variables: string;
         num: number | null;
@@ -131,7 +149,7 @@ export const updatePrompt = (id: string, input: UpdatePromptInput): StoredPrompt
 
   db.prepare(
     `UPDATE prompts SET name = ?, description = ?, is_favourite = ?, tags = ?, last_used_at = ?,
-       sections = ?, variables = ?, num = ?, updated_at = ? WHERE id = ?`
+       folder_id = ?, sections = ?, variables = ?, num = ?, updated_at = ? WHERE id = ?`
   ).run(
     input.name ?? current.name,
     input.description ?? current.description,
@@ -139,6 +157,7 @@ export const updatePrompt = (id: string, input: UpdatePromptInput): StoredPrompt
     input.isFavourite === undefined ? current.is_favourite : input.isFavourite ? 1 : 0,
     input.tags ? JSON.stringify(input.tags) : current.tags,
     input.lastUsedAt === undefined ? current.last_used_at : input.lastUsedAt,
+    input.folderId === undefined ? current.folder_id : resolveFolderId(input.folderId),
     input.sections ? JSON.stringify(input.sections) : current.sections,
     input.variables ? JSON.stringify(input.variables) : current.variables,
     input.num ?? current.num,

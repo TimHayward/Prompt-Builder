@@ -20,11 +20,13 @@ const temp = useTemporaryDatabase();
 let prompts: typeof import('@/app/api/prompts/route');
 let components: typeof import('@/app/api/components/route');
 let backup: typeof import('@/app/api/backup/route');
+let promptFolders: typeof import('@/app/api/prompt-folders/route');
 
 beforeAll(async () => {
   prompts = await import('@/app/api/prompts/route');
   components = await import('@/app/api/components/route');
   backup = await import('@/app/api/backup/route');
+  promptFolders = await import('@/app/api/prompt-folders/route');
   await temp.assertIsolated();
 }, 30000);
 
@@ -42,12 +44,21 @@ const listComponents = () => call<Record<string, unknown>[]>(components.GET);
 const exportLibrary = () => call<Backup>(backup.GET);
 const importLibrary = (body: unknown) => call(backup.POST, { method: 'POST', body });
 
-/** Builds a small library: two prompts and a folder holding a component. */
+/**
+ * Builds a small library: two prompts, one of them filed in a prompt folder,
+ * and a component folder holding a component.
+ */
 const buildLibrary = async () => {
+  const promptFolder = await call<{ id: string }>(promptFolders.POST, {
+    method: 'POST',
+    body: { name: 'Clients' },
+  });
+
   const first = await call<Prompt>(prompts.POST, {
     method: 'POST',
     body: {
       name: 'Tenant review',
+      folderId: promptFolder.body.id,
       description: 'Security posture of a tenant',
       isFavourite: true,
       tags: ['Security', 'M365'],
@@ -100,6 +111,8 @@ describe('exporting a library', () => {
     expect(exported.body.schemaVersion).toBe(BACKUP_FORMAT_VERSION);
     expect(exported.body.prompts.map(p => p.name)).toEqual(['Tenant review', 'Announcement']);
     expect(exported.body.components.map(c => c.name)).toEqual(['Security', 'Reviewer']);
+    expect(exported.body.promptFolders.map(f => f.name)).toEqual(['Clients']);
+    expect(exported.body.prompts[0].folderId).toBe(exported.body.promptFolders[0].id);
   });
 
   it('keeps a prompt whole, metadata and all', async () => {

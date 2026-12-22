@@ -27,6 +27,12 @@ interface TreeViewProps {
   handleToggleFolderExpand: (folderId: string) => void;
   handleMoveNodeUp: (nodeId: string) => void;
   handleMoveNodeDown: (nodeId: string) => void;
+  /** Opens the right-click menu for a node. */
+  onNodeContextMenu?: (event: React.MouseEvent, node: TreeNode) => void;
+  /** The folder whose name is being edited in place, if any. */
+  renamingFolderId?: string | null;
+  /** Ends a rename: a name to apply it, or null to cancel. */
+  onRenameFolderDone?: (folderId: string, name: string | null) => void;
 }
 
 const TreeView: React.FC<TreeViewProps> = ({
@@ -46,6 +52,9 @@ const TreeView: React.FC<TreeViewProps> = ({
   handleToggleFolderExpand,
   handleMoveNodeUp,
   handleMoveNodeDown,
+  onNodeContextMenu,
+  renamingFolderId,
+  onRenameFolderDone,
 }) => {
   return (
     <div className="tree-view">
@@ -69,6 +78,9 @@ const TreeView: React.FC<TreeViewProps> = ({
           handleToggleFolderExpand={handleToggleFolderExpand}
           handleMoveNodeUp={handleMoveNodeUp}
           handleMoveNodeDown={handleMoveNodeDown}
+          onNodeContextMenu={onNodeContextMenu}
+          renamingFolderId={renamingFolderId}
+          onRenameFolderDone={onRenameFolderDone}
         />
       ))}
     </div>

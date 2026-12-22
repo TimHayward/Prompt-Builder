@@ -4,7 +4,7 @@
  * CollapsibleSection component
  *
  * One titled, collapsible band in the sidebar. The sidebar holds three of them
- * — Frameworks, Prompt Components and Saved Prompts — and the point of folding
+ * — Saved Prompts, Prompt Components and Frameworks — and the point of folding
  * one away is to give the other two the room, so the header stays put and only
  * the body goes.
  *

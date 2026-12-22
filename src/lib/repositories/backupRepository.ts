@@ -15,6 +15,7 @@ import {
   type Backup,
   type BackupComponent,
   type BackupPrompt,
+  type BackupPromptFolder,
 } from '@/domain/backup';
 import type { StoredSection } from '@/types';
 import type { Settings } from '@/types';
@@ -41,7 +42,7 @@ export const exportLibrary = (): Backup => {
   const promptRows = db
     .prepare(
       `SELECT id, name, sections, COALESCE(variables, '{}') as variables, num,
-              description, is_favourite, tags, last_used_at, created_at, updated_at
+              description, is_favourite, tags, last_used_at, folder_id, created_at, updated_at
          FROM prompts ORDER BY num IS NULL, num, created_at, id`
     )
     .all() as PromptRow[];
@@ -57,11 +58,33 @@ export const exportLibrary = (): Backup => {
       isFavourite: prompt.isFavourite,
       tags: prompt.tags,
       lastUsedAt: prompt.lastUsedAt,
+      folderId: prompt.folderId ?? null,
       // Variable definitions travel inside the section text, so exporting the
       // sections exports them.
       sections: prompt.sections as StoredSection[],
     };
   });
+
+  const promptFolders = (
+    db
+      .prepare(
+        `SELECT id, parent_id, name, is_expanded, sort_order
+           FROM prompt_folders ORDER BY sort_order, created_at`
+      )
+      .all() as {
+      id: string;
+      parent_id: string | null;
+      name: string;
+      is_expanded: number;
+      sort_order: number;
+    }[]
+  ).map((row): BackupPromptFolder => ({
+    id: row.id,
+    parentId: row.parent_id,
+    name: row.name,
+    expanded: row.is_expanded === 1,
+    sortOrder: row.sort_order,
+  }));
 
   const componentRows = db
     .prepare(
@@ -97,6 +120,7 @@ export const exportLibrary = (): Backup => {
     exportedAt: new Date().toISOString(),
     databaseVersion: LATEST_VERSION,
     prompts,
+    promptFolders,
     components,
     settings,
   };
@@ -123,12 +147,31 @@ export const importLibrary = (backup: Backup): RestoreSummary => {
     db.prepare('UPDATE app_config SET active_prompt_id = NULL WHERE id = 1').run();
     db.prepare('DELETE FROM prompt_workspaces').run();
     db.prepare('DELETE FROM prompts').run();
+    db.prepare('DELETE FROM prompt_folders').run();
     db.prepare('DELETE FROM component_library').run();
 
+    // Folders before prompts: prompts.folder_id references them.
+    const insertFolder = db.prepare(
+      `INSERT INTO prompt_folders (id, parent_id, name, is_expanded, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    orderByDepth(backup.promptFolders).forEach(folder => {
+      insertFolder.run(
+        folder.id,
+        folder.parentId,
+        folder.name,
+        folder.expanded ? 1 : 0,
+        folder.sortOrder,
+        now,
+        now
+      );
+    });
+    const folderIds = new Set(backup.promptFolders.map(folder => folder.id));
+
     const insertPrompt = db.prepare(
-      `INSERT INTO prompts (id, name, description, is_favourite, tags, last_used_at, sections,
-                            variables, num, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO prompts (id, name, description, is_favourite, tags, last_used_at, folder_id,
+                            sections, variables, num, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     backup.prompts.forEach(prompt => {
@@ -139,6 +182,8 @@ export const importLibrary = (backup: Backup): RestoreSummary => {
         prompt.isFavourite ? 1 : 0,
         JSON.stringify(prompt.tags),
         prompt.lastUsedAt,
+        // A folder missing from the file leaves the prompt unfiled, not lost.
+        prompt.folderId && folderIds.has(prompt.folderId) ? prompt.folderId : null,
         JSON.stringify(prompt.sections),
         // Values belong to a use, not to the library: a restored prompt starts
         // unfilled.
@@ -192,8 +237,8 @@ export const importLibrary = (backup: Backup): RestoreSummary => {
  *
  * @param components - The items as the backup lists them
  */
-const orderByDepth = (components: BackupComponent[]): BackupComponent[] => {
-  const byParent = new Map<string | null, BackupComponent[]>();
+const orderByDepth = <T extends { id: string; parentId: string | null }>(components: T[]): T[] => {
+  const byParent = new Map<string | null, T[]>();
   const known = new Set(components.map(item => item.id));
 
   components.forEach(item => {
@@ -201,7 +246,7 @@ const orderByDepth = (components: BackupComponent[]): BackupComponent[] => {
     byParent.set(parent, [...(byParent.get(parent) ?? []), { ...item, parentId: parent }]);
   });
 
-  const ordered: BackupComponent[] = [];
+  const ordered: T[] = [];
 
   const take = (parent: string | null) => {
     (byParent.get(parent) ?? []).forEach(item => {

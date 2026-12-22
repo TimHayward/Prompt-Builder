@@ -5,7 +5,7 @@
  * Renders an individual node (folder or component) in the tree view
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FolderType, TreeNode, ComponentType } from '@/types';
 import { getAllComponentsFromFolder } from '@/utils/treeUtils';
 import FolderIcon from '@mui/icons-material/Folder';
@@ -38,7 +38,50 @@ interface TreeNodeProps {
   handleToggleFolderExpand: (folderId: string) => void;
   handleMoveNodeUp: (nodeId: string) => void;
   handleMoveNodeDown: (nodeId: string) => void;
+  onNodeContextMenu?: (event: React.MouseEvent, node: TreeNode) => void;
+  renamingFolderId?: string | null;
+  onRenameFolderDone?: (folderId: string, name: string | null) => void;
 }
+
+/** A folder's name, edited in place. Enter or leaving the field saves; Escape cancels. */
+const FolderRenameInput: React.FC<{
+  initial: string;
+  onDone: (name: string | null) => void;
+}> = ({ initial, onDone }) => {
+  const [value, setValue] = useState(initial);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Enter saves and then blurs the field; this stops the blur saving twice.
+  const finished = useRef(false);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  const finish = (name: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(name);
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      className="new-folder-input rename-folder-input"
+      value={value}
+      aria-label="Folder name"
+      onClick={event => event.stopPropagation()}
+      onChange={event => setValue(event.target.value)}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Enter') finish(value);
+        else if (event.key === 'Escape') finish(null);
+      }}
+      onBlur={() => finish(value)}
+    />
+  );
+};
 
 const TreeNodeComponent: React.FC<TreeNodeProps> = ({
   node,
@@ -58,7 +101,11 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
   handleToggleFolderExpand,
   handleMoveNodeUp,
   handleMoveNodeDown,
+  onNodeContextMenu,
+  renamingFolderId,
+  onRenameFolderDone,
 }) => {
+  const isRenaming = node.type === 'folder' && renamingFolderId === node.id;
   const isFolder = node.type === 'folder';
   const isComponent = node.type === 'component';
   const isExpanded = isFolder && (node as FolderType).expanded; // Changed
@@ -73,6 +120,7 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
 
   // Handle node selection
   const handleNodeClick = () => {
+    if (isRenaming) return;
     setSelectedNode(node);
 
     if (node.type === 'folder') {
@@ -211,7 +259,15 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
         onDragOver={handleDragOver} // Keep for folder reordering if used
         onDragLeave={handleDragLeave} // Keep for folder reordering if used
         onDrop={isFolder ? handleDrop : undefined} // Keep for folder reordering if used
-        draggable={true} // Both components and folders are draggable
+        onContextMenu={
+          onNodeContextMenu
+            ? event => {
+                setSelectedNode(node);
+                onNodeContextMenu(event, node);
+              }
+            : undefined
+        }
+        draggable={!isRenaming} // Both components and folders are draggable
       >
         <div className="node-content">
           {isFolder ? (
@@ -221,7 +277,14 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
               <ComponentIcon componentType={(node as ComponentType).componentType} />
             </div>
           )}
-          <span className="node-name">{node.name}</span>
+          {isRenaming ? (
+            <FolderRenameInput
+              initial={node.name}
+              onDone={name => onRenameFolderDone?.(node.id, name)}
+            />
+          ) : (
+            <span className="node-name">{node.name}</span>
+          )}
 
           {/* Move actions (up/down) */}
           <div className="node-move-actions">
@@ -337,6 +400,9 @@ const TreeNodeComponent: React.FC<TreeNodeProps> = ({
             handleToggleFolderExpand={handleToggleFolderExpand}
             handleMoveNodeUp={handleMoveNodeUp}
             handleMoveNodeDown={handleMoveNodeDown}
+            onNodeContextMenu={onNodeContextMenu}
+            renamingFolderId={renamingFolderId}
+            onRenameFolderDone={onRenameFolderDone}
           />
         ))}
     </div>

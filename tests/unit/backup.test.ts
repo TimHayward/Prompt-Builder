@@ -15,6 +15,7 @@ import {
 const backup = (overrides: Partial<Backup> = {}): Backup => ({
   schemaVersion: BACKUP_FORMAT_VERSION,
   prompts: [],
+  promptFolders: [],
   components: [],
   settings: null,
   ...overrides,
@@ -28,6 +29,7 @@ const promptIn = (name: string) => ({
   isFavourite: false,
   tags: [],
   lastUsedAt: null,
+  folderId: null,
   sections: [],
 });
 
@@ -57,7 +59,14 @@ describe('reading a backup', () => {
       components: [{ id: 'c1', parentId: null, name: 'Folder', itemType: 'folder' }],
     });
 
-    expect(parsed.prompts[0]).toMatchObject({ description: '', isFavourite: false, tags: [] });
+    expect(parsed.prompts[0]).toMatchObject({
+      description: '',
+      isFavourite: false,
+      tags: [],
+      folderId: null,
+    });
+    // Format 1 had no prompt folders.
+    expect(parsed.promptFolders).toEqual([]);
     expect(parsed.components[0]).toMatchObject({ content: null, expanded: false, sortOrder: 0 });
     expect(parsed.settings).toBeNull();
   });

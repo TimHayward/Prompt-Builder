@@ -57,6 +57,12 @@ export const toggleFavourite = (prompt: Prompt): Prompt => ({
 /** Replaces the prompt's tags. */
 export const setTags = (prompt: Prompt, tags: string[]): Prompt => ({ ...prompt, tags });
 
+/** Files the prompt in a Saved Prompts folder; null puts it at the top level. */
+export const fileInFolder = (prompt: Prompt, folderId: string | null): Prompt => ({
+  ...prompt,
+  folderId,
+});
+
 /** Records that the prompt has just been used. */
 export const markUsed = (prompt: Prompt, at: string): Prompt => ({ ...prompt, lastUsedAt: at });
 

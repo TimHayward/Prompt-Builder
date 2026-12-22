@@ -6,7 +6,7 @@
  * — and that it never offers a component as a destination.
  */
 import { describe, expect, it } from 'vitest';
-import { listFolders } from '@/utils/treeUtils';
+import { findParentId, listFolders, moveNodeTo, parentDestination } from '@/utils/treeUtils';
 import type { ComponentType, FolderType } from '@/types';
 
 const component = (id: string): ComponentType => ({
@@ -50,5 +50,51 @@ describe('listFolders', () => {
 
   it('returns nothing for an empty tree', () => {
     expect(listFolders([])).toEqual([]);
+  });
+});
+
+describe('moving by the context menu', () => {
+  // root ─┬─ mid ─┬─ deep ── c-deep
+  //       │       └─ c-mid
+  //       └─ c-root
+  const library = () => [
+    folder('root', [
+      folder('mid', [folder('deep', [component('c-deep')]), component('c-mid')]),
+      component('c-root'),
+    ]),
+  ];
+
+  it('finds the folder holding a node, and null at the top level', () => {
+    expect(findParentId(library(), 'c-deep')).toBe('deep');
+    expect(findParentId(library(), 'root')).toBeNull();
+    expect(findParentId(library(), 'missing')).toBeUndefined();
+  });
+
+  it('moves a node up a level into its grandparent', () => {
+    expect(parentDestination(library(), 'c-deep')).toBe('mid');
+    expect(parentDestination(library(), 'mid')).toBeNull();
+  });
+
+  it('will not take a component to the top level, which holds folders only', () => {
+    expect(parentDestination(library(), 'c-root')).toBeUndefined();
+    expect(parentDestination(library(), 'root')).toBeUndefined();
+    expect(moveNodeTo(library(), 'c-root', null)).toEqual(library());
+  });
+
+  it('moves a folder to the top level after the others', () => {
+    const moved = moveNodeTo(library(), 'mid', null);
+    expect(moved.map(node => node.id)).toEqual(['root', 'mid']);
+    expect(findParentId(moved, 'c-deep')).toBe('deep');
+  });
+
+  it('nests a node in another folder', () => {
+    const moved = moveNodeTo(library(), 'c-root', 'deep');
+    expect(findParentId(moved, 'c-root')).toBe('deep');
+  });
+
+  it('refuses to put a folder inside itself or its own subfolder', () => {
+    const tree = library();
+    expect(moveNodeTo(tree, 'mid', 'mid')).toBe(tree);
+    expect(moveNodeTo(tree, 'mid', 'deep')).toBe(tree);
   });
 });

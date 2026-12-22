@@ -131,6 +131,27 @@ CREATE INDEX IF NOT EXISTS idx_framework_components
 `;
 
 /**
+ * Folders for saved prompts.
+ *
+ * A table of its own rather than more rows in component_library: that table's
+ * CHECK constraint ties every row to being a component or a folder of
+ * components, and a prompt folder holding prompts is neither. Nesting works the
+ * same way, though — a parent and a sibling position.
+ */
+const createPromptFoldersTable = `
+CREATE TABLE IF NOT EXISTS prompt_folders (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT,
+    name TEXT NOT NULL,
+    is_expanded INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (STRFTIME('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT DEFAULT (STRFTIME('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    FOREIGN KEY (parent_id) REFERENCES prompt_folders(id) ON DELETE CASCADE
+);
+`;
+
+/**
  * The five frameworks as they stood when this migration was written.
  *
  * Inlined deliberately. This file is plain ESM, run by scripts/init-db.mjs
@@ -206,6 +227,7 @@ export const REQUIRED_TABLES = [
   'component_revisions',
   'frameworks',
   'framework_components',
+  'prompt_folders',
 ];
 
 /**
@@ -387,6 +409,21 @@ export const MIGRATIONS = [
           addComponent.run(id, framework.id, label, componentOrder);
         });
       });
+    },
+  },
+  {
+    version: 10,
+    name: 'prompt folders',
+    apply(database) {
+      // Saved Prompts outgrew a flat list. A prompt sits in at most one folder;
+      // deleting a folder must never delete prompts, so the reference falls back
+      // to null (unfiled) rather than cascading.
+      database.exec(createPromptFoldersTable);
+      if (!hasColumn(database, 'prompts', 'folder_id')) {
+        database.exec(
+          'ALTER TABLE prompts ADD COLUMN folder_id TEXT REFERENCES prompt_folders(id) ON DELETE SET NULL'
+        );
+      }
     },
   },
 ];

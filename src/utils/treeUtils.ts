@@ -480,3 +480,73 @@ export const moveNodeDown = (tree: FolderType[], nodeId: string): FolderType[] =
   moveInParent(updatedTree);
   return updatedTree;
 };
+
+/**
+ * The id of the folder directly holding a node
+ * @returns The parent's id, null for a top-level node, or undefined when the
+ *   node is not in the tree at all
+ */
+export const findParentId = (
+  tree: (FolderType | ComponentType)[],
+  nodeId: string,
+  parentId: string | null = null
+): string | null | undefined => {
+  for (const node of tree) {
+    if (node.id === nodeId) return parentId;
+    if (node.type === 'folder') {
+      const found = findParentId(node.children, nodeId, node.id);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Where "move up a level" would put a node
+ *
+ * The top level of the library holds folders only — the save stores nothing
+ * else there — so a component already one level down has nowhere higher to go.
+ *
+ * @returns The destination folder's id, null for the top level, or undefined
+ *   when the node cannot move up
+ */
+export const parentDestination = (
+  tree: FolderType[],
+  nodeId: string
+): string | null | undefined => {
+  const node = findNodeById(tree, nodeId);
+  const parentId = findParentId(tree, nodeId);
+  if (!node || parentId === undefined || parentId === null) return undefined;
+
+  const grandparentId = findParentId(tree, parentId);
+  if (grandparentId === undefined) return undefined;
+  if (grandparentId === null && node.type !== 'folder') return undefined;
+  return grandparentId;
+};
+
+/**
+ * Moves a node into a folder, or a folder to the top level with null
+ *
+ * Refuses — returning the tree unchanged — a component sent to the top level
+ * and a folder sent into itself or one of its own subfolders.
+ */
+export const moveNodeTo = (
+  tree: FolderType[],
+  nodeId: string,
+  targetFolderId: string | null
+): FolderType[] => {
+  const node = findNodeById(tree, nodeId);
+  if (!node) return tree;
+
+  if (targetFolderId === null) {
+    if (node.type !== 'folder' || findParentId(tree, nodeId) === null) return tree;
+    return [...removeNode(tree, nodeId), node];
+  }
+
+  const target = findNodeById(tree, targetFolderId);
+  if (!target || target.type !== 'folder' || target.id === nodeId) return tree;
+  if (node.type === 'folder' && isDescendant(target, node)) return tree;
+  if (findParentId(tree, nodeId) === targetFolderId) return tree;
+
+  return moveNodeInTree(tree, nodeId, targetFolderId);
+};

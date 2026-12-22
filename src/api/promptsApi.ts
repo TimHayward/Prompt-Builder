@@ -58,6 +58,7 @@ export const savePrompt = (prompt: Prompt): Promise<unknown> => {
     isFavourite: prompt.isFavourite,
     tags: prompt.tags,
     lastUsedAt: prompt.lastUsedAt,
+    folderId: prompt.folderId ?? null,
     num: prompt.num,
     variables: prompt.variables,
     sections: toStoredSections(prompt.sections),

@@ -27,6 +27,7 @@ import {
   moveNodeInTree,
   moveNodeUp,
   moveNodeDown,
+  moveNodeTo,
   findNodeById as findNodeByIdUtil,
   updateNodeById,
   normalizeExpansionState,
@@ -81,6 +82,13 @@ type TreeContextType = {
   handleNodeDrop: (draggedNodeId: string, targetNodeId: string) => void;
   handleMoveNodeUp: (nodeId: string) => void;
   handleMoveNodeDown: (nodeId: string) => void;
+  /**
+   * Moves a node into a folder, or a folder to the top level with null. A move
+   * the tree cannot hold — a component to the top level, a folder into itself —
+   * is ignored.
+   */
+  handleMoveNodeTo: (nodeId: string, targetFolderId: string | null) => void;
+  handleRenameFolder: (folderId: string, name: string) => void;
   isTreeLoading: boolean;
   handleToggleFolderExpand: (folderId: string) => void;
 };
@@ -487,6 +495,27 @@ export const TreeProvider = ({ children }: TreeProviderProps) => {
     // saveTreeToApi will be called by the useEffect watching treeData
   };
 
+  const handleMoveNodeTo = (nodeId: string, targetFolderId: string | null) => {
+    const currentTree = treeDataRef.current;
+    const newTreeData = moveNodeTo(currentTree, nodeId, targetFolderId);
+    if (newTreeData === currentTree) return;
+
+    // The destination opens, so the moved item is visible where it landed.
+    setTreeData(
+      targetFolderId === null
+        ? newTreeData
+        : updateNodeById(newTreeData, targetFolderId, { expanded: true })
+    );
+    // saveTreeToApi will be called by the useEffect watching treeData
+  };
+
+  const handleRenameFolder = (folderId: string, name: string) => {
+    const trimmed = name.trim();
+    const folder = findNodeByIdUtil(treeDataRef.current, folderId);
+    if (!trimmed || !folder || folder.type !== 'folder' || folder.name === trimmed) return;
+    setTreeData(updateNodeById(treeDataRef.current, folderId, { name: trimmed }));
+  };
+
   const handleNodeDrop = (draggedNodeId: string, targetNodeId: string) => {
     const currentTree = treeDataRef.current;
     const draggedNode = findNodeByIdUtil(currentTree, draggedNodeId);
@@ -552,6 +581,8 @@ export const TreeProvider = ({ children }: TreeProviderProps) => {
         handleNodeDrop,
         handleMoveNodeUp,
         handleMoveNodeDown,
+        handleMoveNodeTo,
+        handleRenameFolder,
         isTreeLoading,
         handleToggleFolderExpand,
       }}

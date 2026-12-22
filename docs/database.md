@@ -23,11 +23,15 @@ They are part of the database, not scratch files.
 | ------------------- | ----------------------------------------------------------------------------------- |
 | `prompts`           | Source prompts; sections and variable defaults as JSON, plus library metadata       |
 | `component_library` | The sidebar tree; `parent_id` is self-referential, `sort_order` gives sibling order |
+| `prompt_folders`    | Saved Prompts folders; nest the same way, and `prompts.folder_id` files a prompt    |
 | `prompt_workspaces` | Working values per prompt, and room for section overrides                           |
 | `app_config`        | One row: settings JSON and the active prompt                                        |
 
 Foreign keys are enabled on every connection, so deleting a folder takes its
-children with it and deleting a prompt takes its working values.
+children with it and deleting a prompt takes its working values. The one
+exception is deliberate: deleting a prompt folder never deletes a prompt — the
+prompts inside move to the deleted folder's parent (see
+`promptFoldersRepository.deletePromptFolder`).
 
 ## Migrations
 
@@ -61,8 +65,8 @@ renumber a released migration — installations that ran it will not run it agai
 There are two kinds of backup, and they are not interchangeable.
 
 **Export library** — Settings → Library backup → Export library — writes a JSON
-file holding the prompts with their sections and variable definitions, the
-component tree and the settings. It is the portable one: it survives a schema
+file holding the prompts with their sections and variable definitions, the folders
+they are filed in, the component tree and the settings. It is the portable one: it survives a schema
 change, can be read on another machine, and can be inspected in a text editor.
 It does **not** hold the values entered while using a prompt, because those
 belong to a use rather than to the library. **Import library** restores such a

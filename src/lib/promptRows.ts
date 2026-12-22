@@ -23,6 +23,7 @@ export type PromptRow = {
   is_favourite?: number | null;
   tags?: string | null;
   last_used_at?: string | null;
+  folder_id?: string | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -59,7 +60,7 @@ const parseJson = <T>(value: string | null, fallback: T): T => {
  * @param row - A row from one of the prompt SELECTs
  */
 export const toPrompt = (row: PromptRow): Prompt & { created_at?: string; updated_at?: string } => {
-  const { is_favourite, last_used_at, tags, ...rest } = row;
+  const { is_favourite, last_used_at, tags, folder_id, ...rest } = row;
 
   return {
     ...rest,
@@ -68,6 +69,7 @@ export const toPrompt = (row: PromptRow): Prompt & { created_at?: string; update
     isFavourite: is_favourite === 1,
     tags: parseJson<string[]>(tags ?? null, []),
     lastUsedAt: last_used_at ?? null,
+    folderId: folder_id ?? null,
     sections: parseJson<StoredSection[]>(row.sections, []) as Prompt['sections'],
     variables: parseJson<Record<string, string>>(row.variables, {}),
   };

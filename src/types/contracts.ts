@@ -56,6 +56,7 @@ export const promptSchema = z.object({
   isFavourite: z.boolean(),
   tags: z.array(z.string()),
   lastUsedAt: z.string().nullable(),
+  folderId: z.string().nullable().optional(),
   sections: z.array(sectionSchema),
   variables: variablesSchema.optional(),
 });
@@ -67,6 +68,7 @@ export const createPromptRequestSchema = z.object({
   description: z.string().optional(),
   isFavourite: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
+  folderId: z.string().nullable().optional(),
   sections: z.array(sectionSchema).optional(),
   variables: variablesSchema.optional(),
   num: z.number().nullable().optional(),
@@ -80,6 +82,7 @@ export const updatePromptRequestSchema = z
     isFavourite: z.boolean().optional(),
     tags: z.array(z.string()).optional(),
     lastUsedAt: z.string().nullable().optional(),
+    folderId: z.string().nullable().optional(),
     sections: z.array(sectionSchema).optional(),
     variables: variablesSchema.optional(),
     num: z.number().nullable().optional(),
@@ -92,6 +95,7 @@ export const updatePromptRequestSchema = z
         'isFavourite',
         'tags',
         'lastUsedAt',
+        'folderId',
         'sections',
         'variables',
         'num',
@@ -138,6 +142,31 @@ export const saveLibraryRequestSchema = z.object({
   tree: z.array(folderNodeSchema),
   deletedIds: z.array(z.string().min(1)).default([]),
 });
+
+/** A Saved Prompts folder, as the folder routes return it. */
+export const promptFolderSchema = z.object({
+  id: z.string().min(1),
+  parentId: z.string().nullable(),
+  name: z.string().min(1),
+  expanded: z.boolean(),
+  sortOrder: z.number(),
+});
+
+export const createPromptFolderRequestSchema = z.object({
+  name: z.string({ error: 'A folder needs a name' }).trim().min(1, 'A folder needs a name'),
+  parentId: z.string().min(1).nullable().optional(),
+});
+
+/** Rename, move or fold a folder; a request that changes nothing is rejected. */
+export const updatePromptFolderRequestSchema = z
+  .object({
+    name: z.string().trim().min(1, 'A folder needs a name').optional(),
+    parentId: z.string().min(1).nullable().optional(),
+    expanded: z.boolean().optional(),
+  })
+  .refine(body => ['name', 'parentId', 'expanded'].some(field => field in body), {
+    message: 'No fields to update provided',
+  });
 
 /**
  * A framework component.
@@ -208,6 +237,8 @@ export type IngestPromptRequest = z.infer<typeof ingestPromptRequestSchema>;
 export type SaveLibraryRequest = z.infer<typeof saveLibraryRequestSchema>;
 export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;
 export type PromptResponse = z.infer<typeof promptSchema>;
+export type CreatePromptFolderRequest = z.infer<typeof createPromptFolderRequestSchema>;
+export type UpdatePromptFolderRequest = z.infer<typeof updatePromptFolderRequestSchema>;
 export type SettingsResponse = {
   settings: z.infer<typeof settingsSchema>;
   activePromptId: string | null;

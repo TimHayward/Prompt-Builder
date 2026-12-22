@@ -1,0 +1,98 @@
+/**
+ * Context menu styles
+ *
+ * Fixed to the viewport and portalled to body, so nothing in the sidebar can
+ * clip it or stack above it.
+ */
+
+.context-menu {
+  position: fixed;
+  z-index: 2000;
+}
+
+.context-menu-list {
+  min-width: 12rem;
+  max-width: 18rem;
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  background-color: colors.$side-bar-bg;
+  border: 1px solid colors.$dark-gray;
+  border-radius: 0.35rem;
+  box-shadow: colors.$side-bar-shadow;
+  color: colors.$text-color;
+  font-size: typography.$font-size-sm;
+}
+
+.context-menu-item {
+  position: relative;
+  @include mixins.flex(row, flex-start, center);
+  gap: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+
+  &.is-active {
+    background-color: colors.$dark-gray;
+    color: colors.$accent-color;
+  }
+
+  &.is-danger.is-active {
+    color: colors.$warning-color;
+  }
+
+  &.is-disabled {
+    cursor: default;
+    color: colors.$hover-gray-light;
+  }
+
+  .context-menu-icon {
+    @include mixins.flex(row, center, center);
+    flex: 0 0 1rem;
+    width: 1rem;
+
+    svg {
+      font-size: 1rem;
+    }
+  }
+
+  .context-menu-label {
+    flex: 1;
+    min-width: 0;
+    @include mixins.truncate;
+  }
+
+  .context-menu-more {
+    flex: 0 0 auto;
+    margin-right: -0.25rem;
+  }
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 0.25rem 0;
+  background-color: colors.$dark-gray;
+}
+
+// A submenu sits beside its item; a long folder list scrolls.
+.context-menu-submenu {
+  position: absolute;
+  top: -0.3rem;
+  left: 100%;
+  // A hair of overlap, so the pointer crossing the gap does not leave the item.
+  margin-left: -2px;
+
+  &.opens-left {
+    left: auto;
+    right: 100%;
+    margin-left: 0;
+    margin-right: -2px;
+  }
+
+  .context-menu-list {
+    max-height: 60vh;
+    overflow-y: auto;
+    @include mixins.custom-scrollbar();
+  }
+}

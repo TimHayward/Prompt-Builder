@@ -19,11 +19,13 @@ import React, {
   useRef,
 } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { Prompt, Section, ComponentType, Settings } from '@/types';
+import { Prompt, PromptFolder, Section, ComponentType, Settings } from '@/types';
 import { useAppContext } from './AppContext';
 import { useToast } from './ToastContext';
 import { describeApiFailure } from '@/lib/apiClient';
 import * as promptsApi from '@/api/promptsApi';
+import * as promptFoldersApi from '@/api/promptFoldersApi';
+import { folderSubtreeIds, isWithin } from '@/domain/promptFolders';
 import * as mutations from '@/domain/promptMutations';
 import { usePromptPersistence } from '@/hooks/usePromptPersistence';
 import { DEFAULT_FRAMEWORK_ID, defaultTypeForFramework } from '@/lib/sectionTypes';
@@ -88,6 +90,17 @@ type PromptContextType = {
   getPromptVariableNames: (promptId: string) => string[];
   getPromptVariableSpecs: (promptId: string) => VariableSpec[];
   isPromptsLoading: boolean;
+  /** The folders Saved Prompts groups prompts into, flat. */
+  promptFolders: PromptFolder[];
+  createPromptFolder: (name: string, parentId: string | null) => Promise<PromptFolder | null>;
+  renamePromptFolder: (folderId: string, name: string) => void;
+  togglePromptFolder: (folderId: string) => void;
+  /** Files a folder inside another, or at the top level with null. */
+  movePromptFolder: (folderId: string, parentId: string | null) => void;
+  /** Deletes a folder and its subfolders; the prompts inside move to its parent. */
+  deletePromptFolder: (folderId: string) => Promise<void>;
+  /** Files a prompt in a folder, or at the top level with null. */
+  movePromptToFolder: (promptId: string, folderId: string | null) => void;
 };
 
 // No default value: the previous one answered every call with a no-op, so a
@@ -114,6 +127,7 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
     null
   );
   const [isPromptsLoading, setIsPromptsLoading] = useState<boolean>(true);
+  const [promptFolders, setPromptFolders] = useState<PromptFolder[]>([]);
 
   const { settings, appInitialized } = useAppContext();
   const { showToast } = useToast();
@@ -122,6 +136,7 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
   // commitPrompts, so a mutation always sees the result of the one before it —
   // React state is not readable again until the next render.
   const promptsRef = useRef(prompts);
+  const promptFoldersRef = useRef(promptFolders);
   const openPromptIdsRef = useRef(openPromptIds);
   const activePromptIdRef = useRef(activePromptId);
   const appInitializedRef = useRef(appInitialized);
@@ -155,6 +170,12 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
   const commitPrompts = useCallback((nextPrompts: Prompt[]) => {
     promptsRef.current = nextPrompts;
     setPrompts(nextPrompts);
+  }, []);
+
+  /** Applies a new folder list to both the ref and React state. */
+  const commitPromptFolders = useCallback((nextFolders: PromptFolder[]) => {
+    promptFoldersRef.current = nextFolders;
+    setPromptFolders(nextFolders);
   }, []);
 
   /** Applies a new tab list to both the ref and React state. */
@@ -210,6 +231,15 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
         const fetchedPrompts = await promptsApi.fetchPrompts();
         commitPrompts(fetchedPrompts);
 
+        // Folders are a way of looking at the library, not the library: if
+        // they fail to load, the prompts still show, unfiled.
+        try {
+          commitPromptFolders(await promptFoldersApi.fetchPromptFolders());
+        } catch (error) {
+          console.warn('Failed to fetch prompt folders; showing prompts unfiled.', error);
+          commitPromptFolders([]);
+        }
+
         const exists = (id: string | null): boolean =>
           id !== null && fetchedPrompts.some(prompt => prompt.id === id);
         const firstPromptId = fetchedPrompts.length > 0 ? fetchedPrompts[0].id : null;
@@ -248,7 +278,7 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
     };
 
     fetchInitialData();
-  }, [appInitialized, commitPrompts, commitOpenPromptIds, showToast]);
+  }, [appInitialized, commitPrompts, commitOpenPromptIds, commitPromptFolders, showToast]);
 
   // Keep the tab strip honest: a tab may only name a prompt that exists, and
   // the active prompt must be one of the open ones. No tab open is a valid
@@ -332,6 +362,7 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
         isFavourite: request.isFavourite ?? false,
         tags: request.tags ?? [],
         lastUsedAt: null,
+        folderId: request.folderId ?? null,
         sections,
         variables: request.variables ?? {},
         num: request.num ?? null,
@@ -431,6 +462,8 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
             }) => stored
           ),
           variables: original.variables || {},
+          // A copy sits beside its original rather than at the top level.
+          folderId: original.folderId ?? null,
           num: promptsRef.current.length + 1,
         },
         sections,
@@ -524,6 +557,143 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
       mutatePrompt(promptId, prompt => mutations.markUsed(prompt, at));
     },
     [mutatePrompt]
+  );
+
+  const createPromptFolder = useCallback(
+    async (name: string, parentId: string | null): Promise<PromptFolder | null> => {
+      try {
+        const created = await promptFoldersApi.createPromptFolder({ name, parentId });
+        commitPromptFolders([
+          // A folder you just added a subfolder to should show it.
+          ...promptFoldersRef.current.map(folder =>
+            folder.id === parentId ? { ...folder, expanded: true } : folder
+          ),
+          created,
+        ]);
+        return created;
+      } catch (error) {
+        showToast(describeApiFailure(error, 'Could not create the folder.'));
+        return null;
+      }
+    },
+    [commitPromptFolders, showToast]
+  );
+
+  /**
+   * Changes a folder in place straight away, and puts it back if the server
+   * refuses — the same optimism prompt edits get, without a debounce, because
+   * renaming or folding a folder is one deliberate click rather than typing.
+   */
+  const updateFolderOptimistically = useCallback(
+    async (
+      folderId: string,
+      changes: { name?: string; parentId?: string | null; expanded?: boolean },
+      failureMessage: string
+    ) => {
+      const previous = promptFoldersRef.current.find(folder => folder.id === folderId);
+      if (!previous) return;
+
+      commitPromptFolders(
+        promptFoldersRef.current.map(folder =>
+          folder.id === folderId ? { ...folder, ...changes } : folder
+        )
+      );
+
+      try {
+        await promptFoldersApi.updatePromptFolder(folderId, changes);
+      } catch (error) {
+        commitPromptFolders(
+          promptFoldersRef.current.map(folder => (folder.id === folderId ? previous : folder))
+        );
+        showToast(describeApiFailure(error, failureMessage));
+      }
+    },
+    [commitPromptFolders, showToast]
+  );
+
+  /** Opens a folder that something was just moved into, so it can be seen there. */
+  const expandFolder = useCallback(
+    (folderId: string | null) => {
+      const folder = folderId && promptFoldersRef.current.find(item => item.id === folderId);
+      if (folder && !folder.expanded) {
+        updateFolderOptimistically(folder.id, { expanded: true }, 'Could not save the folder.');
+      }
+    },
+    [updateFolderOptimistically]
+  );
+
+  const movePromptToFolder = useCallback(
+    (promptId: string, folderId: string | null) => {
+      const current = promptsRef.current.find(prompt => prompt.id === promptId);
+      if (!current || (current.folderId ?? null) === folderId) return;
+      mutatePrompt(promptId, prompt => mutations.fileInFolder(prompt, folderId));
+      expandFolder(folderId);
+    },
+    [mutatePrompt, expandFolder]
+  );
+
+  const renamePromptFolder = useCallback(
+    (folderId: string, name: string) => {
+      const trimmed = name.trim();
+      const current = promptFoldersRef.current.find(folder => folder.id === folderId);
+      if (!trimmed || !current || current.name === trimmed) return;
+      updateFolderOptimistically(folderId, { name: trimmed }, 'Could not rename the folder.');
+    },
+    [updateFolderOptimistically]
+  );
+
+  const togglePromptFolder = useCallback(
+    (folderId: string) => {
+      const current = promptFoldersRef.current.find(folder => folder.id === folderId);
+      if (!current) return;
+      updateFolderOptimistically(
+        folderId,
+        { expanded: !current.expanded },
+        'Could not save the folder.'
+      );
+    },
+    [updateFolderOptimistically]
+  );
+
+  const movePromptFolder = useCallback(
+    (folderId: string, parentId: string | null) => {
+      const current = promptFoldersRef.current.find(folder => folder.id === folderId);
+      if (!current || current.parentId === parentId) return;
+      // Into itself or one of its own subfolders would detach the whole branch.
+      if (parentId !== null && isWithin(promptFoldersRef.current, parentId, folderId)) return;
+      updateFolderOptimistically(folderId, { parentId }, 'Could not move the folder.');
+      expandFolder(parentId);
+    },
+    [updateFolderOptimistically, expandFolder]
+  );
+
+  const deletePromptFolder = useCallback(
+    async (folderId: string) => {
+      const folder = promptFoldersRef.current.find(item => item.id === folderId);
+      if (!folder) return;
+
+      try {
+        await promptFoldersApi.deletePromptFolder(folderId);
+      } catch (error) {
+        showToast(describeApiFailure(error, 'Could not delete the folder.'));
+        return;
+      }
+
+      const removed = new Set(folderSubtreeIds(promptFoldersRef.current, folderId));
+      commitPromptFolders(promptFoldersRef.current.filter(item => !removed.has(item.id)));
+
+      // The server has already moved these prompts to the folder's parent.
+      // Mirroring that here without persisting keeps a later autosave from
+      // sending back a folder that no longer exists.
+      commitPrompts(
+        promptsRef.current.map(prompt =>
+          prompt.folderId && removed.has(prompt.folderId)
+            ? mutations.fileInFolder(prompt, folder.parentId)
+            : prompt
+        )
+      );
+    },
+    [commitPromptFolders, commitPrompts, showToast]
   );
 
   const addSectionToPrompt = useCallback(
@@ -677,6 +847,13 @@ export const PromptProvider = ({ children }: PromptProviderProps) => {
         getPromptVariableNames,
         getPromptVariableSpecs,
         isPromptsLoading,
+        promptFolders,
+        createPromptFolder,
+        renamePromptFolder,
+        togglePromptFolder,
+        movePromptFolder,
+        deletePromptFolder,
+        movePromptToFolder,
       }}
     >
       {children}
