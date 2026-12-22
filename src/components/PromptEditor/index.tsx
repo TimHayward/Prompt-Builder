@@ -12,7 +12,6 @@ import { useWorkspaceContext } from '../../contexts/WorkspaceContext';
 import Section from './Section';
 import PromptTabs from './PromptTabs';
 import PromptMetadata from './PromptMetadata';
-import PromptTags from './PromptTags';
 import PromptBrowser from './PromptBrowser';
 import ActionBar from './ActionBar';
 import ResolvedPreview from './ResolvedPreview';
@@ -279,6 +278,7 @@ const PromptEditor: React.FC = () => {
       {/* Main Prompt Title Display/Input */}
       {activePrompt && (
         <div className="prompt-main-title-container">
+          <span className="prompt-field-label">Name:</span>
           {isEditingActivePromptTitle ? (
             <input
               type="text"
@@ -323,7 +323,6 @@ const PromptEditor: React.FC = () => {
             </h2>
           )}
           <PromptMetadata prompt={activePrompt} />
-          <PromptTags prompt={activePrompt} />
         </div>
       )}
 

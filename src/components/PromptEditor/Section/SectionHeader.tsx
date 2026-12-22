@@ -12,7 +12,7 @@ import { useTreeContext } from '@/contexts/TreeContext';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CloseIcon from '@mui/icons-material/Close';
-import LibraryAddOutlinedIcon from '@mui/icons-material/LibraryAddOutlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { SectionTypeValue } from '@/lib/frameworks';
 import { useFrameworkContext } from '@/contexts/FrameworkContext';
 
@@ -267,7 +267,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
             aria-label={`Save ${section.name || 'section'} as a prompt component`}
             disabled={!shownContent.trim()}
           >
-            <LibraryAddOutlinedIcon fontSize="small" />
+            <SaveOutlinedIcon fontSize="small" />
           </button>
           <button className="action-btn delete-btn" onClick={onDelete} title="Delete Section">
             <CloseIcon fontSize="small" />

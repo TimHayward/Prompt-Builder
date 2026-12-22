@@ -455,9 +455,9 @@ const SavedPrompts: React.FC = () => {
               title={node.name}
             >
               {node.expanded ? (
-                <FolderOpenIcon sx={{ fontSize: 16 }} />
+                <FolderOpenIcon />
               ) : (
-                <FolderIcon sx={{ fontSize: 16 }} />
+                <FolderIcon />
               )}
               <span className="saved-folder-name">{node.name}</span>
               <span className="saved-folder-count">{countPromptsInFolder(node)}</span>

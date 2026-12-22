@@ -140,6 +140,13 @@ small {
     @include mixins.btn();
   }
 
+  // Settings shows the app version at the left of its buttons.
+  .app-version {
+    margin-right: auto;
+    font-size: typography.$font-size-xs;
+    color: rgba(colors.$text-color, 0.5);
+  }
+
   .primary {
     background-color: transparent;
     border: 1px solid colors.$accent-color;

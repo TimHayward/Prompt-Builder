@@ -8,6 +8,7 @@
 import React, { useState, useEffect } from 'react';
 import ModalBase from './ModalBase';
 import LibraryBackup from './LibraryBackup';
+import { APP_VERSION } from '@/lib/appVersion';
 import { useAppContext } from '../../contexts/AppContext';
 import Switch from '@mui/material/Switch';
 import {
@@ -98,6 +99,7 @@ const SettingsModal: React.FC = () => {
         <LibraryBackup />
 
         <div className="form-actions">
+          <span className="app-version">Version {APP_VERSION}</span>
           <button type="button" onClick={() => setSettingsModalOpen(false)}>
             Cancel
           </button>

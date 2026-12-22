@@ -232,13 +232,13 @@
       .saved-folder-toggle {
         @include mixins.btn();
         @include mixins.flex(row, flex-start, center);
-        gap: 0.3rem;
+        gap: 0.5rem;
         flex: 1;
         min-width: 0;
         padding: 0.2rem 0.4rem;
         color: colors.$text-color;
         text-align: left;
-        font-size: typography.$font-size-sm;
+        font-size: typography.$font-size-md;
       }
 
       .saved-folder-name {
@@ -266,7 +266,7 @@
       color: colors.$text-color;
       border: 1px solid colors.$accent-color;
       border-radius: 0.25rem;
-      font-size: typography.$font-size-sm;
+      font-size: typography.$font-size-md;
       outline: none;
     }
 
@@ -293,7 +293,7 @@
         padding: 0.2rem 0.4rem;
         color: colors.$text-color;
         text-align: left;
-        font-size: typography.$font-size-sm;
+        font-size: typography.$font-size-md;
       }
 
       // A fixed-width mark keeps the names aligned whether a prompt is open
